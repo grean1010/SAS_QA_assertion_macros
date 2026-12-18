@@ -1,0 +1,601 @@
+1          /* cap input rows for the captured run */
+2          options obs=100;
+NOTE: Option OBS changed to 100.
+3
+4          /* Mock of states.sas7bdat (state_code, state_total_obs); US row is the sum of the states. */
+5          libname testdata ".";
+NOTE: Libref TESTDATA was successfully assigned as follows:
+      Engine:        PARQUET
+      Physical Name: /tmp/work/r_fe0882271b444e57806dfea0cb36e1dc
+6          data testdata.states;
+7            input state_code $ state_total_obs;
+8            datalines;
+18         ;
+19         run;
+
+NOTE: The data set TESTDATA.STATES has 9 observations and 2 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+20
+21         /* ---- qa_assert_tracker.sas: the macro definitions, with the comment statements left out ---- */
+22         /***************************************************************
+23         PROGRAM: qa_assert_tracker.sas
+24         PURPOSE: To perform and tabulate QA check results throughout
+25                  a program or process
+26         AUTHOR : Maria Hudson
+27         INPUTS : Various datasets and checks
+28         OUTPUTS: macro variables, helpful printouts and log messages
+29         ***************************************************************
+30         MODIFICATION:
+31
+32         **************************************************************/
+33
+34         %macro qa_setup;
+35
+36           %global cnum checknum anum anum_previous prev_assertion;
+37
+38           %let cnum = 0;
+39           %let checknum = 0;
+40           %let anum = 0;
+41           %let anum_previous = 0;
+42           %let prev_assertion = ;
+43
+44         %mend qa_setup;
+45
+46         %macro qa_finish(withinds=Y,failmsg=);
+47
+48           %if &withinds = N %then %do;
+49
+50             data _null_;
+51               file print;
+52
+53           %end;
+54
+55           %if %eval(&cnum) > 0 %then %do;
+56
+57             put "*********************************************************************************************";
+58             put "***                      Results of Dataset Contents Checks Performed                     ***";
+59             put "***                        There were &cnum such checks performed                  " @91 "***";
+60             put "*********************************************************************************************";
+61             put ;
+62             put @1 "Check " @9 "Dataset"  @47 "Assertion Check ";
+63             put @1 "Number" @9 " Name"    @47 "Results (if any)";
+64             put @1 "------" @9 "-------"  @47 "----------------";
+65
+66             %do cc = 1 %to &cnum;
+67
+68               put @1 "&cc" @9 "&&dsname&cc" @47 "&&cresults&cc";
+69               put ;
+70               put @5 "Additional Dataset Information:";
+71               put @5 "# Obs: "                @47 "&&obscount&cc"  ;;
+72               put @5 "# Vars: "               @47 "&&varcount&cc";
+73               put @5 "Creation Date/Times:"   @47 "&&dtime&cc";
+74               %if %eval(&cc)>1 %then %do;
+75                 put @5 "Elapsed time since last dataset check: " @47 "&&elapsed_min_&cc minutes" ;
+76                 put                                              @47 "&&elapsed_hrs_&cc hours";
+77               %end;
+78               put @5 "Dataset Notes: &&note&cc";
+79               put /;
+80
+81             %end;
+82
+83             put ;
+84             put "*********************************************************************************************";
+85             put ;
+86
+87           %end;
+88
+89           %if %eval(&checknum) > 0 %then %do;
+90
+91             put "*********************************************************************************************";
+92             put "***                    Results of Stand-alone Assertion Checks Performed                  ***";
+93             put "***                        There were &checknum such checks performed              " @91 "***";
+94             put "*********************************************************************************************";
+95             put ;
+96             put @1 "Check Number" @20 "Check Performed and Result" ;
+97             put @1 "------------" @20 "--------------------------" ;
+98
+99             %do cc = 1 %to &checknum;
+100
+101              put @1 "&cc" @20 "&&checkresult&cc";
+102
+103            %end;
+104
+105            put ;
+106            put "*********************************************************************************************";
+107            put ;
+108
+109          %end;
+110
+111          %if %eval(&anum) > 0 %then %do;
+112
+113            put "*********************************************************************************************";
+114            put "***                Results of Within-Data_Step Assertion Checks Performed                 ***";
+115            put "***                        There were &anum such checks performed                  " @91 "***";
+116            put "***  Check below this print to make sure there are no failures masked by the fact that a  ***";
+117            put "***  data step did not complete due to the assertion failure.  The fail message will be   ***";
+118            put "***  printed both above and below this section.                                           ***";
+119            put "*********************************************************************************************";
+120            put ;
+121            put @1 "Check Number" @20 "Check Performed" @75 "Result";
+122            put @1 "------------" @20 "---------------" @75 "------";
+123
+124            %do cc = 1 %to &anum;
+125
+126              put @1 "&cc" @20 "&&assertion&cc" @75 "&&aresult&cc";
+127
+128            %end;
+129
+130            put ;
+131            put "*********************************************************************************************";
+132            put ;
+133
+134          %end;
+135
+136          put "*********************************************************************************************";
+137          put ;
+138          put " &failmsg ";
+139          put " &failmsg ";
+140          put " &failmsg ";
+141          put " &failmsg ";
+142          put ;
+143          put "*********************************************************************************************";
+144
+145          %if &withinds = N %then %do;
+146            run;
+147          %end;
+148
+149        %mend qa_finish;
+150
+151        %macro qa_failprint(failmsg=);
+152
+153          put "*********************************************************************************************";
+154          put "***    ASSERTION FAILURE!  ASSERTION FAILURE!  ASSERTION FAILURE!  ASSERTION FAILURE!     ***";
+155          put "*** Previously run successful checks (if any) will print below. Must fix and rerun!" @91 "***";
+156          put "*********************************************************************************************";
+157          put ;
+158          put "&failmsg";
+159          put "&failmsg";
+160          put "&failmsg";
+161          put "&failmsg";
+162          put ;
+163          put "*********************************************************************************************";
+164
+165          %qa_finish(failmsg=&failmsg);
+166
+167        %mend qa_failprint;
+168
+169        %macro qa_cont(dsname=,obsyesnona=,note=);
+170
+171          %let cnum = %eval(&cnum + 1);
+172
+173          %let obsyesnona = %upcase(&obsyesnona);
+174
+175          %global dsname&cnum note&cnum obscount&cnum varcount&cnum dtime&cnum
+176                  cresults&cnum elapsed_min_&cnum elapsed_hrs_&cnum;
+177          %let dsname&cnum = &dsname;
+178          %let note&cnum = &note;
+179
+180          proc datasets lib=work nolist;
+181            delete contents_temp;
+182          run;
+183
+184          proc contents data=&dsname noprint
+185                         out=contents_temp (keep=nobs libname memname varnum crdate);
+186          run;
+187
+188          proc sort data=contents_temp;
+189            by descending varnum;
+190          run;
+191
+192          data testcr;
+193            set contents_temp(obs=1);
+194
+195            call symput("obscount&cnum",left(trim(nobs)));
+196            call symput("varcount&cnum",left(trim(varnum)));
+197            call symput("dtime&cnum",put(crdate,datetime16.));
+198
+199            obsyesnona = "&obsyesnona";
+200            obsyesnona = upcase(compress(obsyesnona));
+201            if obsyesnona = "YES" then do;
+202              if nobs > 0 then call symput("cresults&cnum","PASSED-- Dataset &dsname Has Observations, as expected");
+203              else call symput("cresults&cnum","FAILED-- &dsname Has No Observation but should");
+204            end;
+205            else if obsyesnona = "NO" then do;
+206              if nobs = 0 then call symput("cresults&cnum","PASSED-- &dsname Has No Observations, as expected");
+207              else call symput("cresults&cnum","FAILED-- Dataset &dsname Has Observation but should not");
+208            end;
+209            else if obsyesnona = "NA" then do;
+210              call symput("cresults&cnum","N/A-- No Contents Assertion Performed for Dataset &dsname");
+211            end;
+212
+213            %if %eval(&cnum) > 1 %then %do;
+214              %let tempnum = %eval(&cnum - 1);
+215              format prevdate datetime16.;
+216              prevdate = input("&&dtime&tempnum",datetime16.);
+217              elapsed_time_minutes = (crdate - prevdate) / 60;
+218              elapsed_time_hours = elapsed_time_minutes / 60;
+219              call symput("elapsed_min_&cnum",left(trim(round(elapsed_time_minutes,.001))));
+220              call symput("elapsed_hrs_&cnum",left(trim(round(elapsed_time_hours,.001))));
+221            %end;
+222
+223          run;
+224
+225          %if %qsubstr(%nrbquote(&&cresults&cnum),1,4)=FAIL %then %do;
+226            data _null_;
+227              %qa_failprint(failmsg=&&cresults&cnum);
+228              abort cancel;
+229            run;
+230          %end;
+231
+232        %mend qa_cont;
+233
+234        %macro qa_check_results(checkdesc);
+235
+236          %let checknum = %eval(&checknum + 1);
+237
+238          %global checkresult&checknum;
+239
+240          proc datasets lib=work nolist;
+241            delete check_temp;
+242          run;
+243
+244          %let checkresult&checknum = PASSED-- &checkdesc -- TRUE;
+245
+246          data _null_;
+247            set check (where=(result=0) obs=1);
+248
+249            if result = 0 then do;
+250              %qa_failprint(failmsg=STAND-ALONE ASSERTION CHECK &checknum FAILED-- &checkdesc -- NOT TRUE);
+251              abort cancel;
+252            end;
+253
+254          run;
+255
+256        %mend qa_check_results;
+257
+258        %macro qa_assert(assertion);
+259
+260            %if %upcase("&assertion.") ne %upcase("&prev_assertion.") %then %do;
+261
+262              %let anum = %eval(&anum + 1);
+263
+264              %global assertion&anum. aresult&anum;
+265              %let assertion&anum = &assertion;
+266
+267              %let aresult&anum = PASSED;
+268
+269              %let prev_assertion = &assertion;
+270
+271            %end;
+272
+273            if &assertion. = 0 then do;
+274              %qa_failprint(failmsg=(WITHIN DATASET ASSERTION CHECK FAILED-- &assertion -- NOT TRUE));
+275              abort cancel;
+276            end;
+277
+278        %mend qa_assert;
+279
+280
+281        /* ---- Demo_assert.sas; the steps the author marks as designed to fail are left out ---- */
+282        %qa_setup;
+283
+284
+285        data states us (keep=state_code state_total_obs) probs;
+286          set testdata.states;
+287          if state_code = 'US' then output us;
+288          else if state_code = "XX" then output probs;
+289          else output states;
+290        run;
+
+NOTE: There were 9 observations read from the data set TESTDATA.STATES.
+NOTE: The data set WORK.STATES has 8 observations and 2 variables.
+NOTE: The data set WORK.US has 1 observations and 2 variables.
+NOTE: The data set WORK.PROBS has 0 observations and 2 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+291
+292        * Check the contents of these datasets;
+293        %qa_cont(dsname=states,obsyesnona=YES,note=States data without total);
+NOTE: The file WORK.CONTENTS_TEMP (memtype=DATA) was not found, but appears on a DELETE statement.
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: The data set WORK.CONTENTS_TEMP has 2 observations and 5 variables.
+NOTE: PROCEDURE CONTENTS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: There were 2 observations read from the data set WORK.CONTENTS_TEMP.
+NOTE: The data set WORK.CONTENTS_TEMP has 2 observations and 5 variables.
+NOTE: PROCEDURE SORT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: Numeric values have been converted to character values at the places given by: (Line):(Column).
+
+NOTE: There were 1 observations read from the data set WORK.CONTENTS_TEMP.
+NOTE: The data set WORK.TESTCR has 1 observations and 6 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+294        %qa_cont(dsname=us,obsyesnona=YES,note=Total Only);
+NOTE: Deleting WORK.CONTENTS_TEMP (memtype=DATA).
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: The data set WORK.CONTENTS_TEMP has 2 observations and 5 variables.
+NOTE: PROCEDURE CONTENTS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: There were 2 observations read from the data set WORK.CONTENTS_TEMP.
+NOTE: The data set WORK.CONTENTS_TEMP has 2 observations and 5 variables.
+NOTE: PROCEDURE SORT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: Numeric values have been converted to character values at the places given by: (Line):(Column).
+
+NOTE: There were 1 observations read from the data set WORK.CONTENTS_TEMP.
+NOTE: The data set WORK.TESTCR has 1 observations and 9 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+295        %qa_cont(dsname=probs,obsyesnona=NO,note=Total Only);
+NOTE: Deleting WORK.CONTENTS_TEMP (memtype=DATA).
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: The data set WORK.CONTENTS_TEMP has 2 observations and 5 variables.
+NOTE: PROCEDURE CONTENTS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: There were 2 observations read from the data set WORK.CONTENTS_TEMP.
+NOTE: The data set WORK.CONTENTS_TEMP has 2 observations and 5 variables.
+NOTE: PROCEDURE SORT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: Numeric values have been converted to character values at the places given by: (Line):(Column).
+
+NOTE: There were 1 observations read from the data set WORK.CONTENTS_TEMP.
+NOTE: The data set WORK.TESTCR has 1 observations and 9 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+296
+297
+298        data check;
+299          set states;
+300          if state_code = "US" then result = 0;
+301          else result = 1;
+302        run;
+
+NOTE: There were 8 observations read from the data set WORK.STATES.
+NOTE: The data set WORK.CHECK has 8 observations and 3 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+303
+304        %qa_check_results(No US Total included in states dataset);
+NOTE: The file WORK.CHECK_TEMP (memtype=DATA) was not found, but appears on a DELETE statement.
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+
+NOTE: There were 0 observations read from the data set WORK.CHECK.
+      WHERE result=0;
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+305
+306
+307
+308        proc sort data=states nodupkey;  by state_code; run;
+NOTE: There were 8 observations read from the data set WORK.STATES.
+NOTE: 0 observations with duplicate key values were deleted.
+NOTE: The data set WORK.STATES has 8 observations and 2 variables.
+NOTE: PROCEDURE SORT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+309
+310        %qa_cont(dsname=states,obsyesnona=YES,note=States data de-duplicated);
+NOTE: Deleting WORK.CONTENTS_TEMP (memtype=DATA).
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: The data set WORK.CONTENTS_TEMP has 2 observations and 5 variables.
+NOTE: PROCEDURE CONTENTS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: There were 2 observations read from the data set WORK.CONTENTS_TEMP.
+NOTE: The data set WORK.CONTENTS_TEMP has 2 observations and 5 variables.
+NOTE: PROCEDURE SORT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: Numeric values have been converted to character values at the places given by: (Line):(Column).
+
+NOTE: There were 1 observations read from the data set WORK.CONTENTS_TEMP.
+NOTE: The data set WORK.TESTCR has 1 observations and 9 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+311        %qa_cont(dsname=states,obsyesnona=NA,note=States data de-duplicated);
+NOTE: Deleting WORK.CONTENTS_TEMP (memtype=DATA).
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: The data set WORK.CONTENTS_TEMP has 2 observations and 5 variables.
+NOTE: PROCEDURE CONTENTS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: There were 2 observations read from the data set WORK.CONTENTS_TEMP.
+NOTE: The data set WORK.CONTENTS_TEMP has 2 observations and 5 variables.
+NOTE: PROCEDURE SORT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: Numeric values have been converted to character values at the places given by: (Line):(Column).
+
+NOTE: There were 1 observations read from the data set WORK.CONTENTS_TEMP.
+NOTE: The data set WORK.TESTCR has 1 observations and 9 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+312
+313        data total_comp (keep=state_code total);
+314          set states end=lastobs;
+315          if _n_ = 1 then total = 0;
+316          retain total;
+317          total = total + state_total_obs;
+318          if lastobs then do;
+319            state_code = "US";
+320            output;
+321          end;
+322        run;
+
+NOTE: There were 8 observations read from the data set WORK.STATES.
+NOTE: The data set WORK.TOTAL_COMP has 1 observations and 2 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+323
+324        %qa_cont(dsname=total_comp,obsyesnona=YES,note=States collapsed to total only);
+NOTE: Deleting WORK.CONTENTS_TEMP (memtype=DATA).
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: The data set WORK.CONTENTS_TEMP has 2 observations and 5 variables.
+NOTE: PROCEDURE CONTENTS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: There were 2 observations read from the data set WORK.CONTENTS_TEMP.
+NOTE: The data set WORK.CONTENTS_TEMP has 2 observations and 5 variables.
+NOTE: PROCEDURE SORT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: Numeric values have been converted to character values at the places given by: (Line):(Column).
+
+NOTE: There were 1 observations read from the data set WORK.CONTENTS_TEMP.
+NOTE: The data set WORK.TESTCR has 1 observations and 9 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+325
+326        data compare_them;
+327          merge total_comp us;
+328          by state_code;
+329          %qa_assert(1);
+330          %qa_assert((1=1));
+331          %qa_assert((round(total,.01) = round(state_total_obs,.01)));
+332
+333
+334
+335        run;
+
+NOTE: There were 1 observations read from the data set WORK.TOTAL_COMP.
+NOTE: There were 1 observations read from the data set WORK.US.
+NOTE: The data set WORK.COMPARE_THEM has 1 observations and 3 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+336
+337        %qa_cont(dsname=compare_them,obsyesnona=YES,note=Comparison dataset);
+NOTE: Deleting WORK.CONTENTS_TEMP (memtype=DATA).
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: The data set WORK.CONTENTS_TEMP has 3 observations and 5 variables.
+NOTE: PROCEDURE CONTENTS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: There were 3 observations read from the data set WORK.CONTENTS_TEMP.
+NOTE: The data set WORK.CONTENTS_TEMP has 3 observations and 5 variables.
+NOTE: PROCEDURE SORT used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: Numeric values have been converted to character values at the places given by: (Line):(Column).
+
+NOTE: There were 1 observations read from the data set WORK.CONTENTS_TEMP.
+NOTE: The data set WORK.TESTCR has 1 observations and 9 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+338
+339        %qa_finish(withinds=N);
+
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+
