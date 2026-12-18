@@ -1,0 +1,7 @@
+{
+  "bundle": "t001_demo_assert_allpass",
+  "source_file": "Demo_assert.sas + qa_assert_tracker.sas",
+  "source_blob_sha": "c2b3fde16f6a0d34c0b50f1f570a170ae57057bd",
+  "source_commit": "910b1406e12b4a5e56eed175e063f85700aeb8ce",
+  "notes": "Demo run of the qa_* macros with the macro definitions inlined (comment statements left out), a 9-row mock of states.sas7bdat, and the steps the author marks as designed to fail omitted."
+}

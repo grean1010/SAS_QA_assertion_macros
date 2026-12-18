@@ -1,0 +1,13 @@
+{
+  "_captured_at": "2026-12-18T05:04:37Z",
+  "_captured_run_id": "r_fe0882271b444e57806dfea0cb36e1dc",
+  "status": "ok",
+  "exit_code": 0,
+  "log_contains": [
+    "NOTE: The data set TESTDATA.STATES has 9 observations and 2 variables.",
+    "NOTE: The data set WORK.TOTAL_COMP has 1 observations and 2 variables.",
+    "NOTE: The data set WORK.COMPARE_THEM has 1 observations and 3 variables."
+  ],
+  "log_does_not_contain": ["ERROR:", "[JENNER-ERROR"],
+  "diagnostics": {"parse_warnings": [], "runtime_warnings": []}
+}
